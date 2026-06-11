@@ -9,4 +9,4 @@ __pycache__/
 .DS_Store
 
 # Temporary scraped HTML (if any)
-skinny_page.html
+skinny_page.html.DS_Store

@@ -1,0 +1,576 @@
+{
+  "name": "Plan tracker",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "db3b9ec4-a268-41ff-9b72-95b99cd9bc46",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "plans",
+              "cssSelector": ".combo_block",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        592,
+        352
+      ],
+      "id": "0adaeab4-b83f-4865-b01a-f31131f586f5",
+      "name": "HTML"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -16,
+        288
+      ],
+      "id": "1d0e3f1b-587b-4ac4-8817-3407269823be",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://api.public.one.nz/vf/public/ecomm-browse-plan-rest/api/v2/catalogue/plans/mobile",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        416,
+        0
+      ],
+      "id": "a29f74fe-ee04-4b62-ad4a-5374a4c373fc",
+      "name": "ONE NZ",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://api.2degrees.nz/ecommerce/v1/plans",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        384,
+        144
+      ],
+      "id": "074a4bf5-0080-44bc-9050-b54fef515c1f",
+      "name": "2 degrees",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://www.skinny.co.nz/pricing/plans",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        384,
+        352
+      ],
+      "id": "917a2859-37d9-41d0-bb77-eb377c486f35",
+      "name": "Skinny"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        624,
+        0
+      ],
+      "id": "8b8e083e-6d3f-4ff7-949d-92d8d16bb537",
+      "name": "Split one nz"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "productDetails",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        592,
+        144
+      ],
+      "id": "f90f728b-9135-4ac8-a3d2-5639cfe2a922",
+      "name": "Split 2degrees"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "plans",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        800,
+        352
+      ],
+      "id": "fd119baf-30df-4701-bc11-12b1495ba94c",
+      "name": "Split Skinny"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform raw One NZ plans into clean records\n// Each input item is one plan from the Split Out node\n\nconst results = [];\n\nfor (const item of $input.all()) {\n  const plan = item.json;\n\n  results.push({\n    json: {\n      provider: \"One NZ\",\n      name: plan.plan_title,\n      data: plan.plan_subtitle,\n      price: plan.pricing.base_price_including_gst,\n      scraped_at: new Date().toISOString()\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        0
+      ],
+      "id": "1c39d45d-a951-44f1-a826-a32f3a57c743",
+      "name": "Clean Onenz"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform raw 2degrees plans into clean records\nconst results = [];\n\nfor (const item of $input.all()) {\n  const plan = item.json;\n\n  // Keep only consumer plans, skip business plans\n  if (plan.segment !== \"consumer\") {\n    continue;\n  }\n\n  // Skip Sidekick add-on plans (watch / tablet extras)\n  if (plan.itemDisplayName.includes(\"Sidekick\")) {\n    continue;\n  }\n\n  results.push({\n    json: {\n      provider: \"2degrees\",\n      name: plan.itemDisplayName,\n      data: plan.itemEntitlements.dataEntitle.title,\n      price: Number(plan.itemRRPAmount)\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        144
+      ],
+      "id": "99e2ab4d-3823-4f9e-896e-229bc8aaf210",
+      "name": "Clean 2degrees"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Transform raw Skinny plan text into clean records\nconst results = [];\n\nfor (const item of $input.all()) {\n  const text = item.json.plans;\n\n  // Keep only 4-week plans, skip weekly and yearly\n  if (!text.includes(\"4-week\")) {\n    continue;\n  }\n\n  // Extract price: the number right after \"$\" and before \"4-week\"\n  const priceMatch = text.match(/\\$(\\d+)4-week/);\n  if (!priceMatch) {\n    continue;\n  }\n  const price = Number(priceMatch[1]);\n\n  // Extract data allowance: the first chunk before \"Data\"\n  const dataMatch = text.match(/^([A-Za-z0-9.]+)(?:Rollover |Endless )?Data/m);\n  const data = dataMatch ? dataMatch[1] : \"Unknown\";\n\n  results.push({\n    json: {\n      provider: \"Skinny\",\n      name: data + \" Plan\",\n      data: data,\n      price: price\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        352
+      ],
+      "id": "bf647308-26e6-48fc-8a39-40dfd2720cbe",
+      "name": "Clean Skinny"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "Q7g0QeaFaF7WnqS4",
+          "mode": "list",
+          "cachedResultName": "plan_snapshots",
+          "cachedResultUrl": "/projects/qTjKgr4cSEXAVFTS/datatables/Q7g0QeaFaF7WnqS4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "provider": "={{ $json.provider }}",
+            "name": "={{ $json.name }}",
+            "data": "={{ $json.data }}",
+            "price": "={{ $json.price }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        944,
+        0
+      ],
+      "id": "8668fb10-bba2-4fa8-a8e5-ef07d42685b5",
+      "name": "Save Onenz"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "Q7g0QeaFaF7WnqS4",
+          "mode": "list",
+          "cachedResultName": "plan_snapshots",
+          "cachedResultUrl": "/projects/qTjKgr4cSEXAVFTS/datatables/Q7g0QeaFaF7WnqS4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "provider": "={{ $json.provider }}",
+            "name": "={{ $json.name }}",
+            "data": "={{ $json.data }}",
+            "price": "={{ $json.price }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1008,
+        144
+      ],
+      "id": "758371c3-9579-4d9c-9b69-4a7ede0ad393",
+      "name": "Save 2degrees"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "Q7g0QeaFaF7WnqS4",
+          "mode": "list",
+          "cachedResultName": "plan_snapshots",
+          "cachedResultUrl": "/projects/qTjKgr4cSEXAVFTS/datatables/Q7g0QeaFaF7WnqS4"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "provider": "={{ $json.provider }}",
+            "name": "={{ $json.name }}",
+            "data": "={{ $json.data }}",
+            "price": "={{ $json.price }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "provider",
+              "displayName": "provider",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1216,
+        352
+      ],
+      "id": "fe3c9b92-0c1a-4aeb-b8b1-d030e3c69271",
+      "name": "Save Skinny"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "2 degrees",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "ONE NZ",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Skinny",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML": {
+      "main": [
+        [
+          {
+            "node": "Split Skinny",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "ONE NZ",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "2 degrees",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Skinny",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ONE NZ": {
+      "main": [
+        [
+          {
+            "node": "Split one nz",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2 degrees": {
+      "main": [
+        [
+          {
+            "node": "Split 2degrees",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Skinny": {
+      "main": [
+        [
+          {
+            "node": "HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split one nz": {
+      "main": [
+        [
+          {
+            "node": "Clean Onenz",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split 2degrees": {
+      "main": [
+        [
+          {
+            "node": "Clean 2degrees",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Skinny": {
+      "main": [
+        [
+          {
+            "node": "Clean Skinny",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Onenz": {
+      "main": [
+        [
+          {
+            "node": "Save Onenz",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean 2degrees": {
+      "main": [
+        [
+          {
+            "node": "Save 2degrees",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Skinny": {
+      "main": [
+        [
+          {
+            "node": "Save Skinny",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "NDLnqjcaBQvEg5Ky",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "f3a2659f-3c02-4eb4-afad-baef5485ca1f",
+  "meta": {
+    "instanceId": "d7ed78423169a1fb21e906c0dca32d3de744c290bfe932dfbfacc2b429ed28bd"
+  },
+  "id": "eDCRZvvJlPiT6CXi",
+  "tags": []
+}
